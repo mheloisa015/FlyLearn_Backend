@@ -159,6 +159,8 @@ class ProvaQuestao(models.Model):
     ordem = models.IntegerField(null=True, blank=True)
     # ids das alternativas na ordem desta versão, ex.: "14,12,15,11,13" (NULL = ordem cadastrada)
     ordem_alternativas = models.TextField(null=True, blank=True)
+    # valor em pontos dessa questão nesta versão da prova (a soma de todas deve ser 10)
+    peso = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
 
     class Meta:
         db_table = 'prova_questao'
@@ -169,6 +171,7 @@ class ProvaQuestao(models.Model):
         return {
             'id': self.id, 'versao_prova_id': self.versao_prova_id, 'questao_id': self.questao_id,
             'ordem': self.ordem, 'alternativa_correta_id': alternativa_correta_id,
+            'peso': float(self.peso) if self.peso is not None else None,
         }
 
 

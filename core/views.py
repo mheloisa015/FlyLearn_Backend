@@ -549,7 +549,8 @@ def _alternativas_do_item(item):
     return alts
 
 
-def _gerar_versao(prova, qids, embaralhar_questoes=True, embaralhar_alternativas=False):
+def _gerar_versao(prova, qids, embaralhar_questoes=True, embaralhar_alternativas=False, pesos=None):
+    pesos = pesos or {}
     ordem_q = list(qids)
     if embaralhar_questoes:
         random.shuffle(ordem_q)
@@ -562,6 +563,7 @@ def _gerar_versao(prova, qids, embaralhar_questoes=True, embaralhar_alternativas
         pq = ProvaQuestao.objects.create(
             versao_prova=versao, questao_id=qid, ordem=i,
             ordem_alternativas=','.join(str(x) for x in ids_alts),
+            peso=pesos.get(qid),
         )
         correta = Alternativa.objects.filter(questao_id=qid, correta=True).first()
         if correta:
@@ -604,9 +606,21 @@ def provas(request):
     if not (1 <= n_versoes <= 10):
         return _erro('Informe de 1 a 10 versões.')
 
+    try:
+        pesos = {int(k): float(v) for k, v in (data.get('pesos') or {}).items()}
+    except (TypeError, ValueError):
+        return _erro('Pesos inválidos.')
+    if set(pesos) != set(qids):
+        return _erro('Informe o peso de cada questão escolhida.')
+    if any(p <= 0 for p in pesos.values()):
+        return _erro('O peso de cada questão deve ser maior que zero.')
+    soma_pesos = round(sum(pesos.values()), 2)
+    if soma_pesos != 10:
+        return _erro('A soma dos pesos das questões deve ser exatamente 10 pontos (está em ' + str(soma_pesos) + ').')
+
     prova = Prova.objects.create(professor_id=prof.id, materia_id=materia_id,
                                   nome=nome, descricao=str(data.get('descricao') or '').strip())
-    versoes = [_gerar_versao(prova, qids, emb_q, emb_a) for _ in range(n_versoes)]
+    versoes = [_gerar_versao(prova, qids, emb_q, emb_a, pesos) for _ in range(n_versoes)]
 
     resposta = prova.to_dict()
     resposta['versoes'] = [v.to_dict() for v in versoes]
@@ -650,12 +664,13 @@ def gerar_versoes(request, pk):
     if not ultima:
         return _erro('Essa prova ainda não tem nenhuma versão com questões.')
     qids = list(ultima.itens.order_by('ordem').values_list('questao_id', flat=True))
+    pesos = {it.questao_id: float(it.peso) for it in ultima.itens.all() if it.peso is not None}
     n_versoes = int(data.get('n_versoes') or 1)
     if not (1 <= n_versoes <= 10):
         return _erro('Informe de 1 a 10 versões.')
     emb_q = bool(data.get('embaralhar_questoes', True))
     emb_a = bool(data.get('embaralhar_alternativas', False))
-    versoes = [_gerar_versao(prova, qids, emb_q, emb_a) for _ in range(n_versoes)]
+    versoes = [_gerar_versao(prova, qids, emb_q, emb_a, pesos) for _ in range(n_versoes)]
     return JsonResponse([v.to_dict() for v in versoes], safe=False, status=201)
 
 
@@ -690,6 +705,7 @@ def _versao_completa_json(v):
             'enunciado': q.enunciado if q else '',
             'alternativas': [a.texto for a in alts],
             'correta_letra': correta_letra,
+            'peso': float(it.peso) if it.peso is not None else None,
         })
     return {
         'id': v.id, 'codigo': v.codigo, 'uuid': str(v.uuid),
