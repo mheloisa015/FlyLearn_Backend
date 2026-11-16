@@ -473,7 +473,12 @@ def questao_detalhe(request, pk):
     if request.method == 'DELETE':
         if em_uso:
             return _erro('Esta questão já foi usada em uma prova. Desative-a em vez de excluir.')
-        q.delete()
+        try:
+            with transaction.atomic():
+                q.alternativas.all().delete()
+                q.delete()
+        except IntegrityError:
+            return _erro('Não foi possível excluir: esta questão ainda possui dados vinculados a ela.')
         return JsonResponse({'ok': True})
 
     data = _body(request)
