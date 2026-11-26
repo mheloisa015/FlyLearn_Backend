@@ -1,4 +1,5 @@
 import json
+import logging
 import random
 import uuid as uuid_lib
 import datetime as dt
@@ -341,14 +342,33 @@ def alunos(request, aluno_id=None):
 	if request.method == 'POST':
 		try:
 			body = dados(request)
-			turma = Turma.objects.get(pk=int(body.get('turma_id', 0)), professor_id=prof.id)
-			nome = str(body.get('nome', '')).strip()
-			ra = str(body.get('ra', '')).strip()
-			if not nome or not ra:
-				return resposta(request, {'erro': 'Nome e RA são obrigatórios.'}, 400)
-			aluno = Aluno.objects.create(turma=turma, nome=nome, ra=ra, email=str(body.get('email', '')).strip())
-		except (ValueError, TypeError, json.JSONDecodeError, Turma.DoesNotExist, IntegrityError):
-			return resposta(request, {'erro': 'Aluno inválido ou RA já cadastrado nesta turma.'}, 400)
+		except (ValueError, TypeError, json.JSONDecodeError):
+			return resposta(request, {'erro': 'Dados inválidos.'}, 400)
+		try:
+			turma = Turma.objects.get(pk=int(body.get('turma_id') or 0), professor_id=prof.id)
+		except (ValueError, TypeError):
+			return resposta(request, {'erro': 'Selecione uma turma.'}, 400)
+		except Turma.DoesNotExist:
+			return resposta(request, {'erro': 'Turma não encontrada. Cadastre uma turma antes.'}, 400)
+		nome = str(body.get('nome', '')).strip()
+		ra = str(body.get('ra', '')).strip()
+		email = str(body.get('email', '')).strip()
+		if not nome or not ra:
+			return resposta(request, {'erro': 'Nome e RA são obrigatórios.'}, 400)
+		if not ra.isascii() or not ra.isdigit() or len(ra) > 18:
+			return resposta(request, {'erro': 'O RA deve conter apenas números (até 18 dígitos).'}, 400)
+		if email:
+			try:
+				validate_email(email)
+			except ValidationError:
+				return resposta(request, {'erro': 'E-mail inválido.'}, 400)
+		if Aluno.objects.filter(turma=turma, ra=ra).exists():
+			return resposta(request, {'erro': 'Já existe um aluno com esse RA nesta turma.'}, 400)
+		try:
+			aluno = Aluno.objects.create(turma=turma, nome=nome, ra=ra, email=email)
+		except IntegrityError as exc:
+			logging.getLogger(__name__).exception('Erro ao criar aluno')
+			return resposta(request, {'erro': f'Não foi possível salvar o aluno: {exc}'}, 400)
 		return resposta(request, aluno_json(aluno), 201)
 	try:
 		aluno = Aluno.objects.get(pk=aluno_id, turma__professor_id=prof.id)
@@ -365,6 +385,8 @@ def alunos(request, aluno_id=None):
 		).id
 		aluno.nome = str(body.get('nome', aluno.nome)).strip()
 		aluno.ra = str(body.get('ra', aluno.ra)).strip()
+		if not aluno.ra.isascii() or not aluno.ra.isdigit() or len(aluno.ra) > 18:
+			return resposta(request, {'erro': 'O RA deve conter apenas números (até 18 dígitos).'}, 400)
 		aluno.email = str(body.get('email', aluno.email)).strip()
 		aluno.save()
 	except (ValueError, TypeError, json.JSONDecodeError, IntegrityError):
